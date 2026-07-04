@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>4 Friends Secret Chat</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; background: #121212; color: white; margin: 0; padding: 0; display: flex; justify-content: center; align-items: center; height: 100vh; }
+        
+        /* COMMON BOX STYLING FOR SCREENS */
+        .auth-card { background: #1e1e1e; padding: 30px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); text-align: center; width: 90%; max-width: 400px; display: flex; flex-direction: column; gap: 15px; }
+        .auth-card h2 { margin: 0 0 10px 0; color: #ff4d4d; } /* Orange-Red touch for Rengoku vibe */
+        .auth-input { padding: 12px; border: 2px solid #333; border-radius: 8px; background: #2a2a2a; color: white; font-size: 16px; outline: none; text-align: center; }
+        .auth-input:focus { border-color: #ff4d4d; }
+        .auth-btn { padding: 12px; border: none; background: #ff4d4d; color: white; font-size: 16px; font-weight: bold; border-radius: 8px; cursor: pointer; transition: 0.2s; }
+        .auth-btn:hover { background: #cc0000; }
+
+        /* SCREENS VISIBILITY */
+        #password-screen { display: flex; }
+        #login-screen { display: none; }
+        #chat-screen { width: 100%; height: 100vh; display: none; flex-direction: column; background: #121212; }
+        
+        /* MAIN CHAT SCREEN STYLING */
+        #chat-box { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+        .msg-wrapper { display: flex; flex-direction: column; max-width: 70%; }
+        .msg { padding: 10px 14px; border-radius: 12px; word-wrap: break-word; font-size: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
+        .incoming { align-self: flex-start; align-items: flex-start; }
+        .incoming .msg { background: #26262b; border-top-left-radius: 2px; }
+        .outgoing { align-self: flex-end; align-items: flex-end; }
+        .outgoing .msg { background: #ff4d4d; border-top-right-radius: 2px; }
+        .sender-name { font-size: 11px; color: #aaa; margin-bottom: 4px; font-weight: bold; }
+        
+        /* BOTTOM INPUT BAR */
+        #input-area { display: flex; padding: 15px; background: #1e1e1e; border-top: 1px solid #2d2d2d; }
+        #msg-input { flex: 1; padding: 12px; border: none; border-radius: 8px; background: #2a2a2a; color: white; outline: none; font-size: 15px; }
+        #send-btn { padding: 12px 24px; border: none; background: #ff4d4d; color: white; font-weight: bold; margin-left: 10px; border-radius: 8px; cursor: pointer; }
+        #send-btn:hover { background: #cc0000; }
+        
+        /* ERROR STRIP */
+        #error-log { background: #ff3333; color: white; padding: 10px; font-size: 13px; position: fixed; top: 0; left: 0; width: 100%; display: none; z-index: 9999; text-align: center; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="error-log"></div>
+
+    <div id="password-screen" class="auth-card">
+        <h2>🔥 Rengoku Security</h2>
+        <p style="color: #888; margin: 0;">Set Your Heart Ablaze! Enter Secret Password:</p>
+        <input type="password" id="password-input" class="auth-input" placeholder="Enter room password...">
+        <button id="password-btn" class="auth-btn">Verify Password</button>
+    </div>
+
+    <div id="login-screen" class="auth-card">
+        <h2>Who are you? 🤔</h2>
+        <p style="color: #888; margin: 0;">Chat room me enter karne ke liye apna naam likhein:</p>
+        <input type="text" id="username-input" class="auth-input" placeholder="Type your name..." maxlength="15">
+        <button id="enter-btn" class="auth-btn">Join Chat</button>
+    </div>
+
+    <div id="chat-screen">
+        <div id="chat-box"></div>
+        <div id="input-area">
+            <input type="text" id="msg-input" placeholder="Type a message...">
+            <button id="send-btn">Send</button>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getFirestore, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        // 🔥 Firebase Config
+        const firebaseConfig = {
+            apiKey: "AIzaSyDOh5TntRhTW-jME0aJhYMtKM0afAac5yc",
+            authDomain: "my-app-fe774.firebaseapp.com",
+            projectId: "my-app-fe774",
+            storageBucket: "my-app-fe774.firebasestorage.app",
+            messagingSenderId: "5343215620",
+            appId: "1:5343215620:web:9dc8119ad0816bcb0ef551",
+            measurementId: "G-H44YLBS1D4"
+        };
+
+        // 🔑 RENGOKU GOAT PASSWORD SET HERE
+        const SECRET_PASSWORD = "RengokuGoat";
+
+        function showError(msg) {
+            const errDiv = document.getElementById("error-log");
+            errDiv.style.display = "block";
+            errDiv.textContent = msg;
+        }
+
+        let db;
+        let messagesRef;
+
+        try {
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            messagesRef = collection(db, "chats");
+        } catch (e) {
+            showError("Firebase Initialisation Error!");
+        }
+
+        // DOM Elements
+        const passwordScreen = document.getElementById("password-screen");
+        const loginScreen = document.getElementById("login-screen");
+        const chatScreen = document.getElementById("chat-screen");
+        const passwordInput = document.getElementById("password-input");
+        const passwordBtn = document.getElementById("password-btn");
+        const usernameInput = document.getElementById("username-input");
+        const enterBtn = document.getElementById("enter-btn");
+        const chatBox = document.getElementById("chat-box");
+        const msgInput = document.getElementById("msg-input");
+        const sendBtn = document.getElementById("send-btn");
+
+        let isPasswordVerified = localStorage.getItem("chat_authenticated") === "true";
+        let myName = localStorage.getItem("chat_username");
+
+        if (isPasswordVerified) {
+            passwordScreen.style.display = "none";
+            if (myName) {
+                startChat();
+            } else {
+                loginScreen.style.display = "flex";
+            }
+        }
+
+        passwordBtn.addEventListener("click", () => {
+            if (passwordInput.value === SECRET_PASSWORD) {
+                localStorage.setItem("chat_authenticated", "true");
+                passwordScreen.style.display = "none";
+                loginScreen.style.display = "flex";
+            } else {
+                alert("Incorrect Password! Access Denied.");
+                passwordInput.value = "";
+            }
+        });
+
+        passwordInput.addEventListener("keypress", (e) => { if (e.key === "Enter") passwordBtn.click(); });
+
+        enterBtn.addEventListener("click", () => {
+            const enteredName = usernameInput.value.trim();
+            if (enteredName === "") {
+                alert("Please enter your name!");
+                return;
+            }
+            myName = enteredName;
+            localStorage.setItem("chat_username", myName);
+            startChat();
+        });
+
+        usernameInput.addEventListener("keypress", (e) => { if (e.key === "Enter") enterBtn.click(); });
+
+        function startChat() {
+            passwordScreen.style.display = "none";
+            loginScreen.style.display = "none";
+            chatScreen.style.display = "flex";
+            
+            const q = query(messagesRef, orderBy("createdAt", "asc"));
+            
+            onSnapshot(q, (snapshot) => {
+                chatBox.innerHTML = "";
+                snapshot.forEach((doc) => {
+                    const data = doc.data();
+                    
+                    const msgWrapper = document.createElement("div");
+                    msgWrapper.classList.add("msg-wrapper");
+                    
+                    const msgDiv = document.createElement("div");
+                    msgDiv.classList.add("msg");
+                    
+                    if (data.sender === myName) {
+                        msgWrapper.classList.add("outgoing");
+                    } else {
+                        msgWrapper.classList.add("incoming");
+                    }
+                    
+                    const nameDiv = document.createElement("div");
+                    nameDiv.classList.add("sender-name");
+                    nameDiv.textContent = data.sender;
+                    
+                    msgDiv.textContent = data.text;
+                    
+                    msgWrapper.appendChild(nameDiv);
+                    msgWrapper.appendChild(msgDiv);
+                    chatBox.appendChild(msgWrapper);
+                });
+                chatBox.scrollTop = chatBox.scrollHeight;
+            }, (error) => {
+                showError("🚨 ALERT: Firebase Console me Firestore Database me jaakar Rules ko 'Test Mode' par set karke Publish karein.");
+            });
+        }
+
+        async function sendMessage() {
+            if (msgInput.value.trim() === "") return;
+            try {
+                await addDoc(messagesRef, {
+                    text: msgInput.value,
+                    sender: myName,
+                    createdAt: serverTimestamp()
+                });
+                msgInput.value = "";
+            } catch (error) {
+                showError("Message sending failed: " + error.message);
+            }
+        }
+
+        sendBtn.addEventListener("click", sendMessage);
+        msgInput.addEventListener("keypress", (e) => { if (e.key === "Enter") sendMessage(); });
+    </script>
+</body>
+</html>
